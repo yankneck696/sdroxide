@@ -1,0 +1,39 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'io.github.yankneck696.sdroxide'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'io.github.yankneck696.sdroxide'
+        minSdk 29
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+    }
+
+    // The workflow passes the app's own key in from the repository's secrets.
+    // Without them the build is signed with a throwaway key.
+    signingConfigs {
+        if (System.getenv('SDROXIDE_KEYSTORE')) {
+            fixed {
+                storeFile file(System.getenv('SDROXIDE_KEYSTORE'))
+                storePassword System.getenv('SDROXIDE_KEYSTORE_PASSWORD')
+                keyAlias 'remote'
+                keyPassword System.getenv('SDROXIDE_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig System.getenv('SDROXIDE_KEYSTORE') ? signingConfigs.fixed : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

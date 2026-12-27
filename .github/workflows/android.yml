@@ -1,0 +1,54 @@
+name: Android
+
+# Builds the Android remote (android/) as an APK to install by hand.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'android/**'
+      - '.github/workflows/android.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: The app's signing key
+        env:
+          KEY_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEY_B64" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEY_B64" | base64 -d > "$RUNNER_TEMP/remote.jks"
+            echo "SDROXIDE_KEYSTORE=$RUNNER_TEMP/remote.jks" >> "$GITHUB_ENV"
+            echo "SDROXIDE_KEYSTORE_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No signing key in the repository's secrets: this APK will not install over another build."
+          fi
+      - name: Build the APK
+        working-directory: android
+        run: gradle --no-daemon lintRelease assembleRelease
+      - run: cp android/app/build/outputs/apk/release/app-release.apk SDRoxide-Remote.apk
+      - name: Check it
+        run: |
+          T=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$T/apksigner" verify --verbose --print-certs SDRoxide-Remote.apk
+          "$T/aapt2" dump badging SDRoxide-Remote.apk | head -8
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdroxide-android-apk
+          path: SDRoxide-Remote.apk
+          if-no-files-found: error
