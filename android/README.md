@@ -20,6 +20,9 @@ and tap `SDRoxide-Remote.apk`.
 Settings > Servers > TCI server: turn on **Enable**, set **Listen on** to `0.0.0.0`, press
 **APPLY**, and allow it through the firewall. **Allow clients to transmit** decides whether PTT works.
 
+SDRoxide Brown works too. It will not transmit until the radio's TX and RX band lists are confirmed
+in Settings > Radio.
+
 TCI has no password and no encryption: anyone who can reach the port can tune and key the
 transmitter. Use it on a home network, and away from home through a VPN such as Tailscale or
 WireGuard. Never forward the port.
@@ -27,7 +30,8 @@ WireGuard. Never forward the port.
 ## Transmit safety
 
 PTT is only ever press-and-hold. It lets go when the finger lifts, when anything takes the screen,
-and when the link drops; SDRoxide itself unkeys when the phone's audio stops for 1.5 seconds. TUNE
+and when the link drops; the phone is silent during an over, so that a full-duplex radio does not
+howl; SDRoxide itself unkeys when the phone's audio stops for 1.5 seconds. TUNE
 has no such cutoff, so the app can stop a tune carrier but not start one.
 
 Sound is about 3 Mbit/s, and the waterfall 3 to 12 more while it is on screen: made for Wi-Fi.

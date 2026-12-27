@@ -59,14 +59,14 @@ public final class RadioService extends Service {
     private TciLink link;
     private Spectrum spectrum;
     private Sound.Player player;
-    private Sound.Mic mic;
+    private volatile Sound.Mic mic;
     private Watcher watcher;
     private boolean silent;
     private boolean ducked;
     private boolean streaming;
     private int askedIq;
     private boolean pressed;
-    private long unkeyedAt;
+    private volatile long unkeyedAt;
     private int refusalsBefore;
     private String trouble = "";
     private String noted = "";
@@ -186,6 +186,7 @@ public final class RadioService extends Service {
         }
         refusalsBefore = l.refusals;
         mic = new Sound.Mic(l);
+        if (player != null) player.clear();
         mic.start();
         l.key(true);
         main.postDelayed(keyTimeout, KEY_WAIT_MS);
@@ -261,7 +262,10 @@ public final class RadioService extends Service {
             @Override
             public void onAudio(float[] mono) {
                 Sound.Player p = player;
-                if (p != null) p.add(mono);
+                // A full-duplex radio goes on receiving through an over. From the speaker into the
+                // microphone beside it that howls, so the phone is quiet until the over is out.
+                boolean over = mic != null || SystemClock.elapsedRealtime() - unkeyedAt < REST_MS;
+                if (p != null && !over) p.add(mono);
             }
 
             @Override
@@ -320,7 +324,8 @@ public final class RadioService extends Service {
             } else if (mic != null && l.refusals != refusalsBefore) {
                 // Refused outright, or the PC took the transmitter back mid-over.
                 refused("SDRoxide isn't transmitting for this phone. Check Allow clients to transmit "
-                        + "in Settings > Servers, and that the frequency is in band.");
+                        + "in Settings > Servers, and that the frequency is in band. SDRoxide Brown also "
+                        + "needs the radio's TX and RX band lists confirmed in Settings > Radio.");
             }
         }
         if (watcher != null) watcher.onChange();
