@@ -10,24 +10,19 @@ import android.text.InputType;
 import android.view.View;
 import android.view.WindowInsets;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import org.json.JSONArray;
-import org.json.JSONException;
+import java.util.concurrent.TimeUnit;
 
-/** The list of stations. */
+/** The list of computers. */
 public final class MainActivity extends Activity {
     private static final int DIM = Color.rgb(0x9e, 0x9e, 0x9e);
     private static final int CYAN = Color.rgb(0x26, 0xc6, 0xda);
@@ -84,11 +79,13 @@ public final class MainActivity extends Activity {
         stations = Station.load(this);
         rows.removeAllViews();
         if (stations.isEmpty()) {
-            TextView hint = text("On the computer with the radio:\n\n"
-                    + "1. In SDRoxide, set a password under Settings > General > Remote access.\n\n"
-                    + "2. In its config.toml, set\n    server_bind = \"0.0.0.0\"\n\n"
-                    + "3. Close SDRoxide and start it with\n    sdroxide --server\n\n"
-                    + "Then add that computer here by its IP address.", 16, DIM);
+            TextView hint = text("On the computer with the radio, in SDRoxide:\n\n"
+                    + "1. Open Settings > Servers.\n\n"
+                    + "2. Under TCI server, turn on Enable and set Listen on to 0.0.0.0.\n\n"
+                    + "3. Press APPLY.\n\n"
+                    + "If Windows asks about the firewall, allow private networks. Then add that "
+                    + "computer here by its IP address.\n\n"
+                    + "TCI has no password: anyone on that network can tune and key the radio.", 16, DIM);
             hint.setPadding(dp(4), dp(8), dp(4), dp(20));
             rows.addView(hint);
         }
@@ -119,7 +116,7 @@ public final class MainActivity extends Activity {
         edit.setOnClickListener(v -> edit(s));
         row.addView(edit);
         row.setOnClickListener(v -> startActivity(
-                new Intent(this, StationActivity.class).putExtra(StationActivity.SLOT, s.slot)));
+                new Intent(this, RemoteActivity.class).putExtra(RadioService.STATION, s.id)));
 
         checks.execute(() -> {
             String found = check(s.address);
@@ -132,31 +129,43 @@ public final class MainActivity extends Activity {
         return row;
     }
 
-    /** Asks the station for its radios, which it lists to anyone before sign-in. */
+    /** Connects as the remote does, just long enough to hear what the radio is doing. */
     private static String check(String address) {
-        HttpURLConnection c = null;
-        try {
-            c = (HttpURLConnection) new URL(Address.parse(address).url() + "radios").openConnection();
-            c.setConnectTimeout(4000);
-            c.setReadTimeout(4000);
-            int code = c.getResponseCode();
-            if (code != 200) return "Answered, but not as SDRoxide (HTTP " + code + ")";
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            try (InputStream in = c.getInputStream()) {
-                byte[] buf = new byte[4096];
-                for (int n; (n = in.read(buf)) >= 0 && out.size() < 65536; ) out.write(buf, 0, n);
+        CountDownLatch heard = new CountDownLatch(1);
+        TciLink[] link = new TciLink[1];
+        link[0] = new TciLink(new TciLink.Listener() {
+            @Override
+            public void onState() {
+                if (link[0].ready) heard.countDown();
             }
-            JSONArray radios = new JSONArray(new String(out.toByteArray(), StandardCharsets.UTF_8));
-            StringBuilder names = new StringBuilder("Online");
-            for (int i = 0; i < radios.length(); i++)
-                names.append(i == 0 ? " · " : ", ").append(radios.getJSONObject(i).getString("name"));
-            return names.toString();
-        } catch (JSONException e) {
-            return "Answered, but not as SDRoxide";
-        } catch (IOException | IllegalArgumentException e) {
-            return "Not reachable";
+
+            @Override
+            public void onAudio(float[] mono) {}
+
+            @Override
+            public void onIq(int rate, float[] iq) {}
+        });
+        String[] trouble = {"Not reachable"};
+        Thread t = new Thread(() -> {
+            try {
+                Address a = Address.parse(address);
+                link[0].run(a.dialHost(), a.port);
+            } catch (IOException | IllegalArgumentException e) {
+                if (e.getMessage() != null && e.getMessage().contains("TCI")) trouble[0] = e.getMessage();
+                heard.countDown();
+            }
+        }, "check");
+        t.setDaemon(true);
+        t.start();
+        try {
+            heard.await(5, TimeUnit.SECONDS);
+            if (!link[0].ready) return trouble[0];
+            return String.format(Locale.US, "Online · %.3f MHz %s", link[0].vfoA / 1e6,
+                    link[0].mode.toUpperCase(Locale.ROOT));
+        } catch (InterruptedException e) {
+            return "";
         } finally {
-            if (c != null) c.disconnect();
+            link[0].close();
         }
     }
 
@@ -170,16 +179,12 @@ public final class MainActivity extends Activity {
         address.setHint("Address, such as 192.168.1.10");
         address.setSingleLine();
         address.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        CheckBox webgl = new CheckBox(this);
-        webgl.setText("Use WebGL (if the screen stays black)");
         if (old != null) {
             name.setText(old.name);
             address.setText(old.address);
-            webgl.setChecked(old.webgl);
         }
         form.addView(name);
         form.addView(address);
-        form.addView(webgl);
 
         AlertDialog.Builder b = new AlertDialog.Builder(this)
                 .setTitle(old == null ? "Add station" : "Edit station")
@@ -201,12 +206,10 @@ public final class MainActivity extends Activity {
             String n = name.getText().toString().trim();
             if (n.isEmpty()) n = a.host;
             if (old == null) {
-                stations.add(new Station(Station.newSlot(this, stations), n, a.toString(),
-                        webgl.isChecked()));
+                stations.add(new Station(Station.newId(stations), n, a.toString()));
             } else {
                 old.name = n;
                 old.address = a.toString();
-                old.webgl = webgl.isChecked();
             }
             Station.save(this, stations);
             dialog.dismiss();
@@ -217,8 +220,6 @@ public final class MainActivity extends Activity {
     private void confirmRemove(Station s) {
         new AlertDialog.Builder(this)
                 .setTitle("Remove " + s.name + "?")
-                .setMessage("Layout settings and any logbook kept on this phone for this station "
-                        + "can't be opened again afterwards. Nothing on the station changes.")
                 .setPositiveButton("Remove", (d, w) -> {
                     stations.remove(s);
                     Station.save(this, stations);

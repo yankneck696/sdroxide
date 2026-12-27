@@ -3,7 +3,6 @@ name: Android
 # Builds the Android remote (android/) as an APK to install by hand.
 on:
   workflow_dispatch:
-  workflow_call:
   push:
     branches: [android-app]
 
@@ -51,3 +50,48 @@ jobs:
           name: sdroxide-android-apk
           path: SDRoxide-Remote.apk
           if-no-files-found: error
+
+  # The app on an emulated phone, against a released SDRoxide driving a stand-in rig.
+  phone:
+    needs: apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      SDROXIDE_VERSION: v1.9.0
+      SDROXIDE_SHA256: a8768af1d36ae1060ec77a44654b27a9b78da748ff63171bfa5b12e92417fee0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: sdroxide-android-apk
+      - name: SDRoxide and the rig's libraries
+        run: |
+          f=sdroxide-$SDROXIDE_VERSION-linux-x86_64.tar.gz
+          curl -sSfLO https://github.com/dividebysandwich/sdroxide/releases/download/$SDROXIDE_VERSION/$f
+          echo "$SDROXIDE_SHA256  $f" | sha256sum -c -
+          tar -xzf $f
+          sudo apt-get update -q
+          sudo apt-get install -yq libasound2t64 libxkbcommon0 libudev1 imagemagick
+          pip install --break-system-packages -q numpy websockets
+      - name: Hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: android/test/smoke.sh SDRoxide-Remote.apk "$PWD/sdroxide"
+      - name: Pictures, readable from the log
+        if: always()
+        run: |
+          for f in pictures/*.png; do
+            echo "PICTURE $(basename "$f" .png)"
+            convert "$f" -resize 480x -quality 70 jpg:- | base64 -w 180 | sed 's/^/PIC:/'
+          done
