@@ -7,6 +7,7 @@ import android.app.AlertDialog;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.ServiceConnection;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
@@ -28,10 +29,17 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 /** The remote control for one computer. */
 public final class RemoteActivity extends Activity implements RadioService.Watcher {
@@ -42,15 +50,15 @@ public final class RemoteActivity extends Activity implements RadioService.Watch
     private static final int RED = Color.rgb(0xd3, 0x2f, 0x2f);
     private static final int DIM = Color.rgb(0x9e, 0x9e, 0x9e);
     private static final int[] STEPS = {10, 100, 500, 1000, 2500, 5000, 9000, 10000, 12500, 25000};
-    private static final String[] BANDS = {"160 m", "80 m", "60 m", "40 m", "30 m", "20 m", "17 m",
-            "15 m", "12 m", "10 m", "6 m", "2 m", "70 cm"};
-    private static final double[] BAND_HZ = {1.9e6, 3.8e6, 5.357e6, 7.2e6, 10.12e6, 14.225e6, 18.13e6,
-            21.3e6, 24.95e6, 28.4e6, 50.125e6, 144.2e6, 432.1e6};
+    /** Where each band was left, and the operator's own frequencies. */
+    private static final String BAND_PLACES = "bands";
+    private static final String MINE = "mine";
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private RadioService service;
     private boolean bound;
     private int channel;
+    private String chosenBand = "";
     private int step = 1000;
     /** Where the dial was last sent, and when: the server's echo of an earlier turn is older. */
     private double sentHz;
@@ -191,6 +199,7 @@ public final class RemoteActivity extends Activity implements RadioService.Watch
 
         modeButton = button("Mode", v -> chooseMode());
         bandButton = button("Band", v -> chooseBand());
+        bandButton.setContentDescription("Choose a band");
         vfoButton = button("VFO A", v -> {
             channel = 1 - channel;
             sentAt = 0;
@@ -231,7 +240,7 @@ public final class RemoteActivity extends Activity implements RadioService.Watch
 
         if (wide) {
             root.addView(falls, new LinearLayout.LayoutParams(0, -1, 1));
-            android.widget.ScrollView s = new android.widget.ScrollView(this);
+            ScrollView s = new ScrollView(this);
             s.addView(controls);
             root.addView(s, new LinearLayout.LayoutParams(0, -1, 1));
         } else {
@@ -392,18 +401,159 @@ public final class RemoteActivity extends Activity implements RadioService.Watch
         });
     }
 
+    private SharedPreferences places() {
+        return getSharedPreferences(BAND_PLACES, MODE_PRIVATE);
+    }
+
+    private boolean reaches(TciLink l, double hz) {
+        return l.highHz <= 0 || hz >= l.lowHz && hz <= l.highHz;
+    }
+
     private void chooseBand() {
-        with(l -> {
-            PopupMenu m = new PopupMenu(this, bandButton);
-            for (int i = 0; i < BANDS.length; i++)
-                if (l.highHz <= 0 || BAND_HZ[i] >= l.lowHz && BAND_HZ[i] <= l.highHz)
-                    m.getMenu().add(0, i, i, BANDS[i]);
-            m.setOnMenuItemClickListener(i -> {
-                tuneTo(BAND_HZ[i.getItemId()]);
+        TciLink l = link();
+        if (l == null) return;
+        LinearLayout list = box(true);
+        list.setPadding(dp(12), dp(4), dp(12), dp(8));
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(list);
+        AlertDialog d = new AlertDialog.Builder(this).setTitle("Band").setView(scroll)
+                .setNegativeButton("Cancel", null).create();
+        Bands.Band now = Bands.at(shown(), chosenBand);
+
+        List<Button> group = new ArrayList<>();
+        JSONArray mine = mine();
+        for (int i = 0; i < mine.length(); i++) {
+            JSONObject m = mine.optJSONObject(i);
+            if (m == null) continue;
+            int at = i;
+            Button b = button(m.optString("name"), v -> {
+                d.dismiss();
+                leaveBand();
+                go(m.optDouble("hz"), m.optString("mode"));
+            });
+            b.setOnLongClickListener(v -> {
+                new AlertDialog.Builder(this).setMessage("Remove " + m.optString("name") + "?")
+                        .setPositiveButton("Remove", (x, w) -> {
+                            JSONArray left = mine();
+                            left.remove(at);
+                            places().edit().putString(MINE, left.toString()).apply();
+                            d.dismiss();
+                        }).setNegativeButton("Cancel", null).show();
                 return true;
             });
-            m.show();
-        });
+            group.add(b);
+        }
+        group.add(button("+ Save this", v -> {
+            d.dismiss();
+            saveMine();
+        }));
+        addGroup(list, "My frequencies", group);
+
+        String heading = null;
+        for (Bands.Band band : Bands.ALL) {
+            if (!band.group.equals(heading)) {
+                addGroup(list, heading, group);
+                heading = band.group;
+            }
+            if (!reaches(l, band.start)) continue;
+            Button b = button(band.label, v -> {
+                d.dismiss();
+                chooseBand(band);
+            });
+            if (band == now) paint(b, CYAN);
+            group.add(b);
+        }
+        addGroup(list, heading, group);
+        d.show();
+    }
+
+    /** Four to a row under a heading; empties the list it was given. */
+    private void addGroup(LinearLayout list, String heading, List<Button> group) {
+        if (heading != null && !group.isEmpty()) {
+            TextView t = label(14, CYAN);
+            t.setText(heading);
+            t.setPadding(dp(4), dp(12), 0, dp(2));
+            list.addView(t);
+            for (int i = 0; i < group.size(); i += 4) {
+                LinearLayout r = row(group.subList(i, Math.min(i + 4, group.size()))
+                        .toArray(new Button[0]));
+                for (int pad = group.size() - i; pad < 4; pad++) {
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, 1, 1);
+                    lp.setMargins(dp(2), 0, dp(2), 0);
+                    r.addView(new View(this), lp);
+                }
+                list.addView(r);
+            }
+        }
+        group.clear();
+    }
+
+    /** Goes back to where this band was left, as SDRoxide's own band buttons do. */
+    private void chooseBand(Bands.Band band) {
+        leaveBand();
+        chosenBand = band.key;
+        double hz = band.start;
+        String mode = band.mode;
+        String[] was = band.isChannel() ? new String[0]
+                : places().getString(band.key, "").split(" ");
+        if (was.length == 2) {
+            hz = Double.parseDouble(was[0]);
+            mode = was[1];
+        }
+        go(hz, mode);
+    }
+
+    private void leaveBand() {
+        TciLink l = link();
+        if (l == null) return;
+        Bands.Band band = Bands.at(shown(), chosenBand);
+        if (band != null && !band.isChannel() && !l.mode.isEmpty())
+            places().edit().putString(band.key, Math.round(shown()) + " " + l.mode).apply();
+    }
+
+    private void go(double hz, String mode) {
+        TciLink l = link();
+        if (l == null || service.talking() || Double.isNaN(hz)) return;
+        tuneTo(hz);
+        if (Arrays.asList(l.modes).contains(mode)) l.setMode(mode);
+    }
+
+    private JSONArray mine() {
+        try {
+            return new JSONArray(places().getString(MINE, "[]"));
+        } catch (JSONException e) {
+            return new JSONArray();
+        }
+    }
+
+    private void saveMine() {
+        TciLink l = link();
+        if (l == null) return;
+        double hz = shown();
+        String mode = l.mode;
+        EditText in = new EditText(this);
+        in.setSingleLine();
+        in.setHint("Name");
+        in.setText(String.format(Locale.US, "%.3f", hz / 1e6));
+        in.selectAll();
+        LinearLayout pad = box(true);
+        pad.setPadding(dp(24), dp(8), dp(24), 0);
+        pad.addView(in);
+        new AlertDialog.Builder(this)
+                .setTitle(String.format(Locale.US, "Save %.5f MHz %s", hz / 1e6,
+                        mode.toUpperCase(Locale.ROOT)))
+                .setMessage("It appears at the top of the Band list. Press and hold it there to remove it.")
+                .setView(pad)
+                .setPositiveButton("Save", (d, w) -> {
+                    String name = in.getText().toString().trim();
+                    try {
+                        places().edit().putString(MINE, mine().put(new JSONObject()
+                                .put("name", name.isEmpty() ? in.getHint().toString() : name)
+                                .put("hz", hz).put("mode", mode)).toString()).apply();
+                    } catch (JSONException e) {
+                        onNotice("Couldn't save that");
+                    }
+                }).setNegativeButton("Cancel", null).show();
     }
 
     private static String stepName(int hz) {
@@ -520,6 +670,10 @@ public final class RemoteActivity extends Activity implements RadioService.Watch
                 (channel == 0 ? l.vfoB : l.vfoA) / 1e6, l.split ? "   split" : ""));
         modeButton.setText(l.mode.toUpperCase(Locale.ROOT));
         vfoButton.setText(channel == 0 ? "VFO A" : "VFO B");
+        Bands.Band band = Bands.at(shown(), chosenBand);
+        bandButton.setText(band == null ? "Band" : band.fullName());
+        bandButton.setContentDescription("Choose a band"
+                + (band == null ? "" : ", now " + band.fullName()));
         paint(splitButton, l.split ? CYAN : GREY);
         pcSound.setText(l.muted ? "PC: muted" : "PC: on");
         paint(pcSound, l.muted ? CYAN : GREY);

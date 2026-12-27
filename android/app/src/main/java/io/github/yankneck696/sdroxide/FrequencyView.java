@@ -20,10 +20,11 @@ final class FrequencyView extends View {
         void type();
     }
 
-    private static final int DIGITS = 10;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final OnTune tune;
     private final int slop;
+    /** Eleven from 10 GHz up. */
+    private int digits = 10;
     private long hz;
     private boolean live;
     private float downY;
@@ -45,6 +46,7 @@ final class FrequencyView extends View {
         if (h == hz && isLive == live) return;
         hz = h;
         live = isLive;
+        digits = hz >= 10_000_000_000L ? 11 : 10;
         setContentDescription(String.format(Locale.US, "Frequency %.5f megahertz", hz / 1e6));
         invalidate();
     }
@@ -56,19 +58,19 @@ final class FrequencyView extends View {
         setMeasuredDimension(width, (int) Math.min(width / 7.2f, 84 * d));
     }
 
-    /** Ten digits and three half-width dots. */
+    /** The digits and three half-width dots. */
     private float cell() {
-        return Math.min(getWidth() / 11.5f, getHeight() * 0.62f);
+        return Math.min(getWidth() / (digits + 1.5f), getHeight() * 0.62f);
     }
 
     private float left() {
-        return (getWidth() - cell() * 11.5f) / 2;
+        return (getWidth() - cell() * (digits + 1.5f)) / 2;
     }
 
     /** Middle of the digit worth 10^power. */
     private float centerOf(int power) {
-        int place = DIGITS - 1 - power;
-        int dots = (place + 2) / 3;
+        int place = digits - 1 - power;
+        int dots = (power < 9 ? 1 : 0) + (power < 6 ? 1 : 0) + (power < 3 ? 1 : 0);
         return left() + cell() * (place + 0.5f + dots * 0.5f);
     }
 
@@ -77,8 +79,8 @@ final class FrequencyView extends View {
         float base = getHeight() * 0.76f;
         paint.setTextSize(cell() * 1.62f);
         boolean leading = true;
-        long p = 1_000_000_000L;
-        for (int power = DIGITS - 1; power >= 0; power--, p /= 10) {
+        long p = digits == 11 ? 10_000_000_000L : 1_000_000_000L;
+        for (int power = digits - 1; power >= 0; power--, p /= 10) {
             int digit = (int) (hz / p % 10);
             if (digit != 0 || power <= 6) leading = false;
             paint.setColor(!live || leading ? Color.rgb(0x44, 0x44, 0x44)
@@ -101,7 +103,7 @@ final class FrequencyView extends View {
                 slid = false;
                 weight = 1;
                 int best = 0;
-                for (int p = 1; p < DIGITS; p++)
+                for (int p = 1; p < digits; p++)
                     if (Math.abs(centerOf(p) - e.getX()) < Math.abs(centerOf(best) - e.getX())) best = p;
                 for (int i = 0; i < best; i++) weight *= 10;
                 return true;

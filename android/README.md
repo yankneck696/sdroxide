@@ -4,6 +4,9 @@ A remote control for SDRoxide running on a computer, over its built-in TCI serve
 window stays open and in use; phone and desktop show the same radio.
 
 - Frequency (slide a digit, step, type, or tap the waterfall), mode, band, VFO A/B, split, drive.
+- Band list: ham, shortwave broadcast, LW/MW/FM, CB, aircraft and marine, after SDRoxide Brown's
+  tables, plus your own frequencies. Each band reopens where you left it. TCI carries no band plan, so
+  this list is the app's own; what may be transmitted is still up to SDRoxide.
 - Receive audio on the phone, which plays on with the screen off. Muting the computer's speaker
   does not mute the phone.
 - Waterfall and a signal level in dB below full scale, both worked out on the phone from the IQ
