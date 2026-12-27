@@ -3,6 +3,7 @@
 set -e
 here=$(dirname "$0")
 export HOME="$RUNNER_TEMP/station"
+export XDG_CONFIG_HOME="$HOME/.config"
 mkdir -p "$HOME/.config/sdroxide" pictures
 echo '{"backend":"Tci","tci":{"address":"127.0.0.1:50091"}}' > "$HOME/.config/sdroxide/radio.json"
 python3 -u "$here/rig.py" > rig.log 2>&1 &

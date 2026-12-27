@@ -34,7 +34,7 @@ def screen():
 def find(text, tries=10):
     for _ in range(tries):
         for n in screen():
-            if re.search(text, n.get("text") + "|" + n.get("content-desc") + "|" + n.get("hint", "")):
+            if re.search(text, n.get("text") + "|" + n.get("content-desc") + "|" + n.get("hint", ""), re.I):
                 x0, y0, x1, y1 = map(int, re.findall(r"\d+", n.get("bounds")))
                 return (x0 + x1) // 2, (y0 + y1) // 2, n
         time.sleep(1)
