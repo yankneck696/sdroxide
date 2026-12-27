@@ -84,8 +84,11 @@ public final class MainActivity extends Activity {
         stations = Station.load(this);
         rows.removeAllViews();
         if (stations.isEmpty()) {
-            TextView hint = text("On the computer with the radio, start SDRoxide with\n\n"
-                    + "    sdroxide --server\n\nthen add that computer here by its IP address.", 16, DIM);
+            TextView hint = text("On the computer with the radio:\n\n"
+                    + "1. In SDRoxide, set a password under Settings > General > Remote access.\n\n"
+                    + "2. In its config.toml, set\n    server_bind = \"0.0.0.0\"\n\n"
+                    + "3. Close SDRoxide and start it with\n    sdroxide --server\n\n"
+                    + "Then add that computer here by its IP address.", 16, DIM);
             hint.setPadding(dp(4), dp(8), dp(4), dp(20));
             rows.addView(hint);
         }

@@ -177,7 +177,8 @@ final class Relay implements Closeable {
 
     private String unreachable() {
         return "Can't reach " + host + " on port " + port + ".<br><br>Check that SDRoxide is running "
-                + "with <b>--server</b> on that computer, that its firewall allows port " + port
+                + "with <b>--server</b> on that computer, that <b>server_bind</b> in its config.toml is "
+                + "<b>0.0.0.0</b> and a password is set, that its firewall allows port " + port
                 + ", and that this phone is on the same network or VPN."
                 + "<br><br><a href=\"\">Try again</a>";
     }

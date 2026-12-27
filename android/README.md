@@ -11,8 +11,11 @@ full screen, so it always matches the server's version, and adds what a phone's 
 
 It does not drive a radio plugged into the phone, and does not play in the background.
 
+On the station, set a password (Settings > General > Remote access) and `server_bind = "0.0.0.0"` in
+`config.toml`; without both, a current server answers only its own machine.
+
 Plain HTTP is not encrypted. Away from home use a VPN such as Tailscale or WireGuard rather than
-forwarding the port, and set a sign-in on the station.
+forwarding the port.
 
 Needs Android 10 or later and an up-to-date Android System WebView. The server must include the web
 client, as the release downloads do.
