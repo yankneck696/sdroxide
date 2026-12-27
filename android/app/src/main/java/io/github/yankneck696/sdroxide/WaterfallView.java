@@ -144,7 +144,7 @@ final class WaterfallView extends View {
 
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(Color.rgb(0xbd, 0xbd, 0xbd));
-        float y = split - 4 * dp;
+        float y = 16 * dp;
         paint.setTextAlign(Paint.Align.LEFT);
         c.drawText(mhz(center - rate / 2.0), 4 * dp, y, paint);
         paint.setTextAlign(Paint.Align.RIGHT);

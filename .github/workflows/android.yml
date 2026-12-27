@@ -1,6 +1,8 @@
 name: Android
 
-# Builds the Android remote (android/) as an APK to install by hand.
+# Builds the Android remote (android/) as an APK to install by hand, and tries it on an emulator.
+# With the app's own key in the repository's secrets (android/tools/make-key.ps1 puts it there),
+# a build that passes is published on the release page "android".
 on:
   workflow_dispatch:
   push:
@@ -12,6 +14,8 @@ permissions:
 jobs:
   apk:
     runs-on: ubuntu-24.04
+    outputs:
+      signed: ${{ steps.key.outputs.signed }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -25,6 +29,7 @@ jobs:
         with:
           gradle-version: '8.10.2'
       - name: The app's signing key
+        id: key
         env:
           KEY_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -33,6 +38,13 @@ jobs:
             echo "$KEY_B64" | base64 -d > "$RUNNER_TEMP/remote.jks"
             echo "SDROXIDE_KEYSTORE=$RUNNER_TEMP/remote.jks" >> "$GITHUB_ENV"
             echo "SDROXIDE_KEYSTORE_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+            # Whatever name the key was given on the machine that made it.
+            alias=$(KEY_PASSWORD="$KEY_PASSWORD" keytool -list -keystore "$RUNNER_TEMP/remote.jks" \
+              -storetype PKCS12 -storepass:env KEY_PASSWORD 2>/dev/null \
+              | grep -m1 PrivateKeyEntry | cut -d, -f1)
+            test -n "$alias"
+            echo "SDROXIDE_KEY_ALIAS=$alias" >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
           else
             echo "::warning::No signing key in the repository's secrets: this APK will not install over another build."
           fi
@@ -95,3 +107,62 @@ jobs:
             echo "PICTURE $(basename "$f" .png)"
             convert "$f" -resize 480x -quality 70 jpg:- | base64 -w 180 | sed 's/^/PIC:/'
           done
+
+  publish:
+    needs: [apk, phone]
+    if: needs.apk.outputs.signed == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: sdroxide-android-apk
+      - name: Put it on the release page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(grep -o "versionName '[^']*'" android/app/build.gradle | cut -d"'" -f2)
+          {
+            echo "Controls SDRoxide on your computer from an Android phone (Android 10 or later)."
+            echo
+            echo "**On the phone:** tap **SDRoxide-Remote.apk** below, then open it to install."
+            echo
+            echo "**On the computer:** in SDRoxide, open Settings > Servers > TCI server, turn on Enable,"
+            echo "set Listen on to 0.0.0.0 and press APPLY."
+            echo
+            echo "TCI has no password: use this on a home network or VPN only."
+            echo
+            echo "Version $version, build $GITHUB_RUN_NUMBER. Source: https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_SHA/android"
+          } > notes.md
+          gh release delete android --cleanup-tag --yes -R "$GITHUB_REPOSITORY" 2>/dev/null || true
+          gh release create android SDRoxide-Remote.apk -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --prerelease --title "SDRoxide for Android $version" --notes-file notes.md
+
+  key-test:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Make a key as the operator will, and sign with it
+        shell: cmd
+        run: |
+          powershell -ExecutionPolicy Bypass -File android\tools\make-key.ps1 -KeyOnly
+          powershell -ExecutionPolicy Bypass -File android\tools\make-key.ps1 -KeyOnly
+      - shell: bash
+        run: |
+          d="$(cygpath -u "$USERPROFILE")/Desktop/SDRoxide signing key - KEEP PRIVATE"
+          ls -l "$d"
+          export KEY_PASSWORD=$(tr -d '\r\n' < "$d/password.txt")
+          keytool -list -keystore "$d/sdroxide-remote.pfx" -storetype PKCS12 -storepass:env KEY_PASSWORD
+          a=$(keytool -list -keystore "$d/sdroxide-remote.pfx" -storetype PKCS12 -storepass:env KEY_PASSWORD | grep -m1 PrivateKeyEntry | cut -d, -f1)
+          echo hi > x.txt; jar cf x.jar x.txt
+          jarsigner -keystore "$d/sdroxide-remote.pfx" -storetype PKCS12 -storepass:env KEY_PASSWORD x.jar "$a" && jarsigner -verify x.jar
+          base64 -w0 "$d/sdroxide-remote.pfx" | wc -c
+          powershell -Command "(Get-ChildItem Cert:/CurrentUser/My | Where-Object Subject -eq 'CN=SDRoxide Remote' | Measure-Object).Count"

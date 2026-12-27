@@ -8,8 +8,9 @@ android {
         applicationId 'io.github.yankneck696.sdroxide'
         minSdk 29
         targetSdk 35
-        versionCode 2
-        versionName '0.2.0'
+        // Rises with every build, so that each installs over the last.
+        versionCode 100 + ((System.getenv('GITHUB_RUN_NUMBER') ?: '0') as int)
+        versionName '0.2.1'
     }
 
     // The workflow passes the app's own key in from the repository's secrets.
@@ -18,8 +19,9 @@ android {
         if (System.getenv('SDROXIDE_KEYSTORE')) {
             fixed {
                 storeFile file(System.getenv('SDROXIDE_KEYSTORE'))
+                storeType 'PKCS12'
                 storePassword System.getenv('SDROXIDE_KEYSTORE_PASSWORD')
-                keyAlias 'remote'
+                keyAlias System.getenv('SDROXIDE_KEY_ALIAS')
                 keyPassword System.getenv('SDROXIDE_KEYSTORE_PASSWORD')
             }
         }

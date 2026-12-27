@@ -10,6 +10,11 @@ window stays open and in use; phone and desktop show the same radio.
   stream. SDRoxide's TCI server reports no S-meter.
 - Press-and-hold PTT with the phone's microphone, and power and SWR while transmitting.
 
+## Install
+
+On the phone, open the [download page](https://github.com/yankneck696/sdroxide/releases/tag/android)
+and tap `SDRoxide-Remote.apk`.
+
 ## On the computer
 
 Settings > Servers > TCI server: turn on **Enable**, set **Listen on** to `0.0.0.0`, press
@@ -31,5 +36,6 @@ Needs Android 10 or later.
 ## Building
 
 `gradle assembleRelease` in this directory (JDK 17, Gradle 8.10, Android SDK 35), or the **Android**
-workflow. Set the repository secrets `ANDROID_KEYSTORE_B64` and `ANDROID_KEYSTORE_PASSWORD` (key
-alias `remote`) to sign every build alike, so that a new version installs over the last.
+workflow, which also runs the app on an emulator. `tools/make-key.ps1`, run once on Windows, makes the
+signing key and stores it in the repository's secrets; from then on each build that passes is published
+on the `android` release page and installs over the last.
