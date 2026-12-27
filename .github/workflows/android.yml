@@ -3,6 +3,7 @@ name: Android
 # Builds the Android remote (android/) as an APK to install by hand.
 on:
   workflow_dispatch:
+  workflow_call:
   push:
     branches: [android-app]
 
